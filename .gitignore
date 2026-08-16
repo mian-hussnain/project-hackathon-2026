@@ -3,6 +3,9 @@ venv/
 __pycache__/
 *.pyc
 
+# Model weights
+*.pt
+
 # Heavy raw test videos
 *.mp4
 !outputs/presentation_result.mp4
