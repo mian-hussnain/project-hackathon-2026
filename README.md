@@ -1,0 +1,233 @@
+# Autonomous Driving Perception System
+
+A complete AI-based autonomous driving perception prototype that detects road objects,
+estimates their real-world distance, tracks them across frames, and raises collision alerts
+— all running locally on a CPU using free, open-source models.
+
+---
+
+## What It Does
+
+| Feature | Detail |
+|---|---|
+| **Object Detection** | YOLO11s detects cars, trucks, buses, motorcycles, bicycles, pedestrians, rickshaws, traffic lights, stop signs |
+| **Depth Estimation** | MiDaS small generates a per-pixel relative depth map from a single monocular camera |
+| **Distance Estimation** | Pinhole camera model (primary) fused with MiDaS depth ranking (secondary) → metric meters |
+| **Object Tracking** | IOU + centroid matching assigns persistent IDs, detects approach/recession |
+| **Rider Suppression** | Pedestrian-on-motorcycle overlap detection suppresses duplicate labels |
+| **Rickshaw Detection** | Aspect-ratio heuristic reclassifies misdetected rickshaws from truck/car |
+| **Collision Alerts** | Per-class TTC thresholds trigger WARNING / EMERGENCY banners |
+| **Post-Drive Report** | Auto-generates Markdown + JSON report + frame-level CSV + incidents CSV |
+
+---
+
+## Hardware & FPS Benchmark
+
+> Tested on local CPU hardware (Intel Core i7). GPU (`--device cuda`) will be ~4-10x faster.
+
+| Configuration | Hardware | Avg. FPS | Notes |
+|:---:|:---:|:---:|:---|
+| YOLO11s + MiDaS_small, `--frame-skip 1` | CPU (i7) | ~25 FPS | Full quality, every frame |
+| YOLO11s + MiDaS_small, `--detect-interval 4`, `--depth-interval 3` | CPU (i7) | ~120–180 FPS | Default pipeline mode |
+| YOLO11n + MiDaS_small, `--frame-skip 1` | CPU (i7) | ~371 FPS | Nano model, frame-skip bypass |
+| YOLO11s + MiDaS_small | CUDA GPU | ~3–8× faster | `--device cuda` |
+
+> **Best Presentation Setting:** `--detect-interval 4 --depth-interval 3` balances quality & real-time speed.
+
+---
+
+## Architecture
+
+```
+╔══════════════════════════════════════════════════════════════════════╗
+║            AUTONOMOUS DRIVING PERCEPTION PIPELINE                   ║
+╠══════════════════════════════════════════════════════════════════════╣
+║                                                                      ║
+║  [Camera / Video File]                                               ║
+║         │                                                            ║
+║         ▼                                                            ║
+║  ┌──────────────────┐    ┌──────────────────────┐                   ║
+║  │  detector.py     │    │  depth_estimator.py   │                   ║
+║  │  YOLO11s         │    │  MiDaS_small          │                   ║
+║  │  → bboxes,       │    │  → H×W depth map      │                   ║
+║  │    class, conf   │    │    (relative)          │                   ║
+║  └────────┬─────────┘    └──────────┬─────────────┘                 ║
+║           │                         │                                ║
+║           └──────────┬──────────────┘                                ║
+║                      ▼                                               ║
+║           ┌──────────────────────┐                                   ║
+║           │  fusion.py           │                                   ║
+║           │  Geometric dist +    │                                   ║
+║           │  MiDaS depth rank    │                                   ║
+║           │  → distance_m/object │                                   ║
+║           └──────────┬───────────┘                                   ║
+║                      ▼                                               ║
+║           ┌──────────────────────┐                                   ║
+║           │  tracker.py          │                                   ║
+║           │  IOU + centroid      │                                   ║
+║           │  → track IDs,        │                                   ║
+║           │    approach/recede   │                                   ║
+║           └──────────┬───────────┘                                   ║
+║                      ▼                                               ║
+║           ┌──────────────────────┐    ┌──────────────────────────┐  ║
+║           │  visualizer.py       │    │  report_generator.py     │  ║
+║           │  HUD overlay v5:     │    │  • Frame CSV log         │  ║
+║           │  • Minimalist boxes  │    │  • Incidents CSV         │  ║
+║           │  • TTC color coding  │    │  • Traffic composition   │  ║
+║           │  • BEV threat map    │    │  • Markdown + JSON report│  ║
+║           │  • Threat table      │    └──────────────────────────┘  ║
+║           └──────────┬───────────┘                                   ║
+║                      ▼                                               ║
+║         [Annotated Video + Dashboard + Reports]                      ║
+║                                                                      ║
+╚══════════════════════════════════════════════════════════════════════╝
+```
+
+---
+
+## Setup (One-Time)
+
+```bash
+# 1. Extract the zip, enter the folder
+cd perception_system
+
+# 2. Create a virtual environment
+python -m venv venv
+venv\Scripts\activate           # Windows
+source venv/bin/activate        # Linux/Mac
+
+# 3. Run setup — installs deps, downloads model weights, runs tests
+python setup.py
+```
+
+> **First run downloads ~96 MB total:**
+> - `yolo11s.pt` — YOLO11 Standard weights (~19 MB)
+> - MiDaS small weights (~90 MB, cached by torch.hub)
+
+---
+
+## Running
+
+### Easiest: Single-Click Presenter Script
+Open `run_test.py`, set your video path on line 14, and click ▶ Run:
+```python
+INPUT_VIDEO_PATH = r"C:\path\to\your_test_video.mp4"
+```
+
+### CLI (Full Control)
+```bash
+# Webcam live
+python main.py --source 0 --show
+
+# Video file, save annotated output + live preview
+python main.py --source driving.mp4 --output result.mp4 --show
+
+# Fast mode (every 4th frame detected, every 3rd depth estimated)
+python main.py --source driving.mp4 --output result.mp4 --detect-interval 4 --depth-interval 3 --show
+
+# Test on first 100 frames only
+python main.py --source driving.mp4 --max-frames 100 --show
+```
+
+---
+
+## Output Files (Auto-Generated in `outputs/`)
+
+| File | Contents |
+|---|---|
+| `annotated_*.mp4` | Full HUD-annotated video |
+| `perception_summary_*.md` | Readable Markdown report |
+| `perception_summary_*.json` | Structured JSON report |
+| `frame_log_*.csv` | Every frame × every object: dist, speed, TTC, risk |
+| `incidents_*.csv` | Critical events where TTC dropped below 3.0s |
+
+---
+
+## Project Structure
+
+```
+perception_system/
+├── run_test.py               ← Presenter-friendly single-click runner
+├── main.py                   ← CLI entry point (full control)
+├── run_batch.py              ← Batch test multiple videos
+├── setup.py                  ← One-shot setup + weight download
+├── requirements.txt
+├── src/
+│   ├── detector.py           ← YOLO wrapper + rickshaw/rider reclassification
+│   ├── depth_estimator.py    ← MiDaS wrapper, returns relative depth map
+│   ├── fusion.py             ← Merges detection + depth → metric distances
+│   ├── tracker.py            ← IOU/centroid multi-object tracker
+│   ├── visualizer.py         ← HUD overlay v5 + collision alert logic
+│   ├── pipeline.py           ← Orchestrates all modules frame-by-frame
+│   └── report_generator.py   ← CSV + JSON + Markdown post-drive report
+├── models/                   ← YOLO weights stored here after setup
+├── tests/
+│   └── test_synthetic.py     ← 6 unit tests (no model weights needed)
+└── outputs/                  ← All output files saved here
+```
+
+---
+
+## Distance Estimation: How It Works
+
+Real-world distance is estimated using the **pinhole camera model**:
+
+```
+distance_m = (real_world_height_m × focal_length_px) / box_height_px
+```
+
+Where:
+- `real_world_height_m` is a per-class constant (e.g. car = 1.55m, pedestrian = 1.7m, rickshaw = 1.8m)
+- `focal_length_px` is derived from `frame_width` and assumed FOV (default 70°, tune with `--fov`)
+- `box_height_px` is the bounding box height from YOLO
+
+MiDaS relative depth is used as a secondary signal to adjust the estimate up/down
+based on how the object ranks in the scene's depth ordering.
+
+**Tuning for your camera:**
+- Webcam / laptop camera → `--fov 65`
+- Wide-angle dashcam → `--fov 120`
+- Narrow lens → `--fov 50`
+
+---
+
+## Collision Risk Thresholds
+
+| Class | CRITICAL TTC | WARNING Distance |
+|---|---|---|
+| Pedestrian | TTC ≤ 3s | < 7m |
+| Car | TTC ≤ 3s | < 6m |
+| Truck / Bus | TTC ≤ 3s | < 8m |
+| Motorcycle | TTC ≤ 3s | < 8m |
+| Rickshaw | TTC ≤ 3s | < 7m |
+
+---
+
+## Free Datasets for Testing
+
+| Dataset | Format | URL |
+|---|---|---|
+| KITTI | Stereo + Video | http://www.cvlibs.net/datasets/kitti/ |
+| Cityscapes | Video + Semantic | https://www.cityscapes-dataset.com/ |
+| BDD100K | Dashcam video | https://bdd-data.berkeley.edu/ |
+| nuScenes | Multi-sensor | https://www.nuscenes.org/ |
+
+---
+
+## Future Improvements
+
+- Lane detection (LaneNet or simple Hough-line approach)
+- Traffic sign recognition (GTSRB-trained classifier)
+- Vehicle speed estimation (optical flow)
+- GPU acceleration (`--device cuda`)
+- Swap MiDaS for Depth Anything v2 for better metric depth accuracy
+- Replace simple tracker with ByteTrack/DeepSORT for crowded scenes
+- 3D bounding box estimation
+
+---
+
+## Technologies
+
+**Python · PyTorch · Ultralytics YOLO11 · MiDaS · OpenCV · NumPy · timm**
+
+All free and open-source. No paid APIs. No LiDAR required.

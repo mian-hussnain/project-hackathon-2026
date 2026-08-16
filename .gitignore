@@ -1,0 +1,8 @@
+# Python virtual environment
+venv/
+__pycache__/
+*.pyc
+
+# Heavy raw test videos
+*.mp4
+!outputs/presentation_result.mp4
