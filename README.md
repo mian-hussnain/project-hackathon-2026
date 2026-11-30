@@ -1,8 +1,21 @@
-# Autonomous Driving Perception System
+# Autonomous Driving Perception System (ADAS Copilot)
 
 A complete AI-based autonomous driving perception prototype that detects road objects,
 estimates their real-world distance, tracks them across frames, and raises collision alerts
-— all running locally on a CPU using free, open-source models.
+— all running locally on a CPU or in the cloud using free, open-source models.
+
+---
+
+## Hackathon 2026: Problem & Solution Summary
+
+- **Theme**: AI / Computer Vision / Road Safety
+- **The Problem**: Commercial ADAS and collision-avoidance systems rely on expensive LiDAR, radar, and proprietary hardware, leaving everyday vehicles and mixed-traffic roads (cars, pedestrians, motorcycles, and auto-rickshaws) without affordable real-time hazard alerts or post-drive safety analytics. Furthermore, local CLI prototypes are hard for non-technical judges or fleet reviewers to test without setting up Python environments and GPU/model weights.
+- **What We Built to Resolve It (Our Solution)**:
+  1. **Zero-LiDAR Monocular Perception**: Combines **YOLO11** object detection with **MiDaS_small** monocular depth estimation and pinhole camera geometry fusion to compute metric distances, track objects across frames (IOU + centroid), suppress duplicate rider-on-motorcycle boxes, reclassify rickshaws, and raise per-class **Time-To-Collision (TTC)** warnings.
+  2. **Interactive Web MVP (`app.py`)**: Built a 3-tab Streamlit web application deployed online so judges can test immediately:
+     - **Instant Demo & Analytics**: Pre-computed 1,650-frame annotated HUD video, traffic/risk charts, near-miss incident timeline (`TTC < 3s`), and downloadable Markdown/JSON/CSV reports with zero wait time.
+     - **Live Dashcam Video Analyzer**: Built-in real dashcam demo (`twst vid01.mp4`) or custom video upload, cached model weights, CPU-friendly `Fast Demo` preset, live HUD preview, and H.264 browser-playable output.
+     - **Road-Scene Image Inspector**: Single-frame hazard & distance inspection on any sample frame or uploaded photo.
 
 ---
 

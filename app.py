@@ -30,6 +30,8 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from pipeline import PerceptionPipeline  # noqa: E402
+from report_generator import PerceptionReportGenerator  # noqa: E402
+from tracker import CentroidIOUTracker  # noqa: E402
 from visualizer import SIDEBAR_WIDTH  # noqa: E402
 
 st.set_page_config(
@@ -230,17 +232,22 @@ def run_video_analysis(
     run_out_dir = tempfile.mkdtemp(prefix="adas_run_")
     output_video_path = os.path.join(run_out_dir, "annotated_output.mp4")
 
-    pipeline = PerceptionPipeline(
+    pipeline = load_pipeline(
         model_path=model_path,
         depth_model=depth_model,
         conf_threshold=conf,
-        device="cpu",
-        horizontal_fov_deg=fov,
-        run_depth_every_n_frames=depth_interval,
-        detect_every_n_frames=detect_interval,
+        fov_deg=fov,
+        detect_interval=detect_interval,
+        depth_interval=depth_interval,
         imgsz=imgsz,
         output_dir=run_out_dir,
     )
+    # Reset per-run stateful components while keeping cached YOLO + MiDaS weights
+    pipeline.tracker = CentroidIOUTracker()
+    pipeline.report_gen = PerceptionReportGenerator(output_dir=run_out_dir)
+    pipeline._depth_map = None
+    pipeline._last_detections = []
+    pipeline._frame_count = 0
 
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
@@ -353,24 +360,27 @@ def main():
         preset_defaults = {
             "Fast Demo (CPU-friendly)": {
                 "model": "yolo11n.pt",
-                "imgsz": 640,
-                "detect_interval": 4,
-                "depth_interval": 3,
-                "max_frames": 60,
+                "imgsz": 480,
+                "detect_interval": 5,
+                "depth_interval": 5,
+                "max_frames": 30,
+                "frame_skip": 2,
             },
             "Balanced Quality": {
                 "model": "yolo11s.pt",
-                "imgsz": 960,
-                "detect_interval": 4,
-                "depth_interval": 3,
-                "max_frames": 120,
-            },
-            "Custom": {
-                "model": "yolo11n.pt",
                 "imgsz": 640,
                 "detect_interval": 4,
                 "depth_interval": 3,
-                "max_frames": 60,
+                "max_frames": 90,
+                "frame_skip": 1,
+            },
+            "Custom": {
+                "model": "yolo11n.pt",
+                "imgsz": 480,
+                "detect_interval": 5,
+                "depth_interval": 5,
+                "max_frames": 30,
+                "frame_skip": 1,
             },
         }[preset]
 
@@ -411,7 +421,12 @@ def main():
 
         conf_threshold = st.slider("Confidence Threshold", 0.25, 0.85, 0.50, 0.05)
         fov_deg = st.slider("Camera Horizontal FOV (deg)", 50.0, 110.0, 70.0, 5.0)
-        frame_skip = st.slider("Frame Skip", 1, 4, 1)
+        frame_skip = st.slider(
+            "Frame Skip",
+            1, 4, preset_defaults["frame_skip"],
+            disabled=not is_custom,
+            key=f"skip_{preset}",
+        )
 
         st.divider()
         st.markdown(
@@ -505,52 +520,73 @@ def main():
 
     with tab_image:
         st.subheader("Instant Single-Frame Hazard & Distance Inspector")
-        uploaded_img = st.file_uploader("Upload a road-scene image (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
-        if uploaded_img is not None:
-            file_bytes = np.asarray(bytearray(uploaded_img.read()), dtype=np.uint8)
-            bgr_img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
-            if bgr_img is None:
-                st.error("Could not decode the uploaded image.")
+        img_source_opts = (["Sample Road Frame (Demo Video)"] if local_samples else []) + ["Upload Image File"]
+        img_mode = st.radio("Image Source", img_source_opts, horizontal=True, key="img_src_mode")
+
+        bgr_img = None
+        if img_mode == "Sample Road Frame (Demo Video)" and local_samples:
+            sample_vid = os.path.join(
+                BASE_DIR,
+                "twst vid01.mp4" if any(os.path.basename(p) == "twst vid01.mp4" for p in local_samples)
+                else os.path.basename(local_samples[0]),
+            )
+            frame_num = st.slider("Pick Frame # from Demo Video", 0, 500, 120, step=10)
+            cap = cv2.VideoCapture(sample_vid)
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_num)
+            ok, frame_read = cap.read()
+            cap.release()
+            if ok:
+                bgr_img = frame_read
+        else:
+            uploaded_img = st.file_uploader("Upload a road-scene image (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
+            if uploaded_img is not None:
+                file_bytes = np.asarray(bytearray(uploaded_img.read()), dtype=np.uint8)
+                bgr_img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+                if bgr_img is None:
+                    st.error("Could not decode the uploaded image.")
+
+        if bgr_img is not None:
+            with st.spinner("Running YOLO11 + MiDaS depth + distance fusion..."):
+                tmp_out = tempfile.mkdtemp(prefix="adas_img_")
+                pipeline = load_pipeline(
+                    model_path=model_choice,
+                    depth_model="MiDaS_small",
+                    conf_threshold=conf_threshold,
+                    fov_deg=fov_deg,
+                    detect_interval=1,
+                    depth_interval=1,
+                    imgsz=imgsz,
+                    output_dir=tmp_out,
+                )
+                pipeline.tracker = CentroidIOUTracker()
+                pipeline.report_gen = PerceptionReportGenerator(output_dir=tmp_out)
+                annotated, fused, warnings = pipeline.process_frame(bgr_img, frame_idx=0, total_frames=1)
+
+            c_orig, c_ann = st.columns(2)
+            c_orig.image(cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB), caption="Original Road Scene", use_container_width=True)
+            c_ann.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), caption="ADAS Perception HUD", use_container_width=True)
+
+            if warnings:
+                for w in warnings:
+                    st.error(w)
             else:
-                with st.spinner("Running YOLO11 + MiDaS depth + distance fusion..."):
-                    tmp_out = tempfile.mkdtemp(prefix="adas_img_")
-                    pipeline = load_pipeline(
-                        model_path=model_choice,
-                        depth_model="MiDaS_small",
-                        conf_threshold=conf_threshold,
-                        fov_deg=fov_deg,
-                        detect_interval=1,
-                        depth_interval=1,
-                        imgsz=imgsz,
-                        output_dir=tmp_out,
-                    )
-                    annotated, fused, warnings = pipeline.process_frame(bgr_img, frame_idx=0, total_frames=1)
+                st.success("No immediate collision threats detected.")
 
-                c_orig, c_ann = st.columns(2)
-                c_orig.image(cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB), caption="Original Road Scene", use_container_width=True)
-                c_ann.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), caption="ADAS Perception HUD", use_container_width=True)
-
-                if warnings:
-                    for w in warnings:
-                        st.error(w)
-                else:
-                    st.success("No immediate collision threats detected.")
-
-                if fused:
-                    rows = [
-                        {
-                            "Track ID": obj.track_id,
-                            "Class": obj.class_name,
-                            "Confidence": round(obj.confidence, 2),
-                            "Est. Distance (m)": round(obj.distance_m, 2),
-                            "Lane": obj.lane_position,
-                            "Risk": obj.risk_level.upper(),
-                        }
-                        for obj in fused
-                    ]
-                    st.dataframe(pd.DataFrame(rows), use_container_width=True)
-                else:
-                    st.info("No road objects detected above the current confidence threshold.")
+            if fused:
+                rows = [
+                    {
+                        "Track ID": obj.track_id,
+                        "Class": obj.class_name,
+                        "Confidence": round(obj.confidence, 2),
+                        "Est. Distance (m)": round(obj.distance_m, 2),
+                        "Lane": obj.lane_position,
+                        "Risk": obj.risk_level.upper(),
+                    }
+                    for obj in fused
+                ]
+                st.dataframe(pd.DataFrame(rows), use_container_width=True)
+            else:
+                st.info("No road objects detected above the current confidence threshold.")
 
 
 if __name__ == "__main__":
