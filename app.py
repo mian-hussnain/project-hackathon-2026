@@ -6,7 +6,6 @@ Preserves all existing CLI/pipeline functionality while providing a live,
 judge-ready web MVP with:
   1. Instant Demo & Analytics Explorer (pre-computed drive telemetry & reports)
   2. Live Dashcam Video Analyzer (upload video, run PerceptionPipeline, view HUD & reports)
-  3. Instant Road-Scene Image Inspector (single-frame detection, depth, distance & risk HUD)
 """
 
 import glob
@@ -434,10 +433,9 @@ def main():
             "`python main.py --source driving.mp4 --output out.mp4`"
         )
 
-    tab_demo, tab_video, tab_image = st.tabs([
+    tab_demo, tab_video = st.tabs([
         "Instant Demo & Analytics",
         "Live Dashcam Video Analyzer",
-        "Road-Scene Image Inspector",
     ])
 
     with tab_demo:
@@ -517,76 +515,6 @@ def main():
                     max_frames=max_frames,
                     frame_skip=frame_skip,
                 )
-
-    with tab_image:
-        st.subheader("Instant Single-Frame Hazard & Distance Inspector")
-        img_source_opts = (["Sample Road Frame (Demo Video)"] if local_samples else []) + ["Upload Image File"]
-        img_mode = st.radio("Image Source", img_source_opts, horizontal=True, key="img_src_mode")
-
-        bgr_img = None
-        if img_mode == "Sample Road Frame (Demo Video)" and local_samples:
-            sample_vid = os.path.join(
-                BASE_DIR,
-                "twst vid01.mp4" if any(os.path.basename(p) == "twst vid01.mp4" for p in local_samples)
-                else os.path.basename(local_samples[0]),
-            )
-            frame_num = st.slider("Pick Frame # from Demo Video", 0, 500, 120, step=10)
-            cap = cv2.VideoCapture(sample_vid)
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_num)
-            ok, frame_read = cap.read()
-            cap.release()
-            if ok:
-                bgr_img = frame_read
-        else:
-            uploaded_img = st.file_uploader("Upload a road-scene image (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
-            if uploaded_img is not None:
-                file_bytes = np.asarray(bytearray(uploaded_img.read()), dtype=np.uint8)
-                bgr_img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
-                if bgr_img is None:
-                    st.error("Could not decode the uploaded image.")
-
-        if bgr_img is not None:
-            with st.spinner("Running YOLO11 + MiDaS depth + distance fusion..."):
-                tmp_out = tempfile.mkdtemp(prefix="adas_img_")
-                pipeline = load_pipeline(
-                    model_path=model_choice,
-                    depth_model="MiDaS_small",
-                    conf_threshold=conf_threshold,
-                    fov_deg=fov_deg,
-                    detect_interval=1,
-                    depth_interval=1,
-                    imgsz=imgsz,
-                    output_dir=tmp_out,
-                )
-                pipeline.tracker = CentroidIOUTracker()
-                pipeline.report_gen = PerceptionReportGenerator(output_dir=tmp_out)
-                annotated, fused, warnings = pipeline.process_frame(bgr_img, frame_idx=0, total_frames=1)
-
-            c_orig, c_ann = st.columns(2)
-            c_orig.image(cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB), caption="Original Road Scene", use_container_width=True)
-            c_ann.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), caption="ADAS Perception HUD", use_container_width=True)
-
-            if warnings:
-                for w in warnings:
-                    st.error(w)
-            else:
-                st.success("No immediate collision threats detected.")
-
-            if fused:
-                rows = [
-                    {
-                        "Track ID": obj.track_id,
-                        "Class": obj.class_name,
-                        "Confidence": round(obj.confidence, 2),
-                        "Est. Distance (m)": round(obj.distance_m, 2),
-                        "Lane": obj.lane_position,
-                        "Risk": obj.risk_level.upper(),
-                    }
-                    for obj in fused
-                ]
-                st.dataframe(pd.DataFrame(rows), use_container_width=True)
-            else:
-                st.info("No road objects detected above the current confidence threshold.")
 
 
 if __name__ == "__main__":

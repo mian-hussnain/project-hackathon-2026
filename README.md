@@ -12,10 +12,10 @@ estimates their real-world distance, tracks them across frames, and raises colli
 - **The Problem**: Commercial ADAS and collision-avoidance systems rely on expensive LiDAR, radar, and proprietary hardware, leaving everyday vehicles and mixed-traffic roads (cars, pedestrians, motorcycles, and auto-rickshaws) without affordable real-time hazard alerts or post-drive safety analytics. Furthermore, local CLI prototypes are hard for non-technical judges or fleet reviewers to test without setting up Python environments and GPU/model weights.
 - **What We Built to Resolve It (Our Solution)**:
   1. **Zero-LiDAR Monocular Perception**: Combines **YOLO11** object detection with **MiDaS_small** monocular depth estimation and pinhole camera geometry fusion to compute metric distances, track objects across frames (IOU + centroid), suppress duplicate rider-on-motorcycle boxes, reclassify rickshaws, and raise per-class **Time-To-Collision (TTC)** warnings.
-  2. **Interactive Web MVP (`app.py`)**: Built a 3-tab Streamlit web application deployed online so judges can test immediately:
+  2. **Interactive Web MVP (`app.py`)**: Built a 2-tab Streamlit web application deployed online so judges can test immediately:
      - **Instant Demo & Analytics**: Pre-computed 1,650-frame annotated HUD video, traffic/risk charts, near-miss incident timeline (`TTC < 3s`), and downloadable Markdown/JSON/CSV reports with zero wait time.
      - **Live Dashcam Video Analyzer**: Built-in real dashcam demo (`twst vid01.mp4`) or custom video upload, cached model weights, CPU-friendly `Fast Demo` preset, live HUD preview, and H.264 browser-playable output.
-     - **Road-Scene Image Inspector**: Single-frame hazard & distance inspection on any sample frame or uploaded photo.
+- **Cloud Performance Note**: When running live video analysis on the deployed cloud app, processing can take a bit more time than local execution because it runs on shared cloud compute rather than a dedicated local CPU/GPU. For instant exploration, use the **Instant Demo & Analytics** tab.
 
 ---
 
@@ -256,8 +256,7 @@ streamlit run app.py
 
 ### Features Added in `app.py`
 - **Instant Demo & Analytics**: Explore pre-computed drive telemetry, traffic composition, risk distribution, minimum distance trends, critical near-miss incidents (`TTC < 3s`), and downloadable Markdown/JSON/CSV reports.
-- **Live Dashcam Video Analyzer**: Upload a dashcam video (`.mp4`, `.avi`, `.mov`) or pick a local sample clip, tune presets (`Fast Demo` / `Balanced Quality` / `Custom`), watch live annotated frames & collision alerts, and download the annotated output video and safety reports.
-- **Road-Scene Image Inspector**: Upload any traffic photo for single-frame YOLO11 + MiDaS depth + metric distance + risk HUD inspection.
+- **Live Dashcam Video Analyzer**: Upload a dashcam video (`.mp4`, `.avi`, `.mov`) or test with the built-in `twst vid01.mp4` demo clip, tune presets (`Fast Demo` / `Balanced Quality` / `Custom`), watch live annotated frames & collision alerts, and play/download the annotated output video and safety reports. *(Note: live video processing takes a bit more time on shared cloud compute compared to a local CPU/GPU.)*
 
 ### Deploy Live on Render (Recommended)
 This repository includes `Dockerfile`, `render.yaml`, and `.streamlit/config.toml` configured for Render:
