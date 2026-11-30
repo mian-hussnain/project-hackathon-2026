@@ -228,6 +228,25 @@ based on how the object ranks in the scene's depth ordering.
 
 ## Technologies
 
-**Python · PyTorch · Ultralytics YOLO11 · MiDaS · OpenCV · NumPy · timm**
+**Python · PyTorch · Ultralytics YOLO11 · MiDaS · OpenCV · NumPy · timm · Streamlit**
 
 All free and open-source. No paid APIs. No LiDAR required.
+
+---
+
+## Hackathon 2026: Interactive Web App & Live Deployment (Render)
+
+### Run the Web App Locally
+```bash
+streamlit run app.py
+```
+
+### Features Added in `app.py`
+- **Instant Demo & Analytics**: Explore pre-computed drive telemetry, traffic composition, risk distribution, minimum distance trends, critical near-miss incidents (`TTC < 3s`), and downloadable Markdown/JSON/CSV reports.
+- **Live Dashcam Video Analyzer**: Upload a dashcam video (`.mp4`, `.avi`, `.mov`) or pick a local sample clip, tune presets (`Fast Demo` / `Balanced Quality` / `Custom`), watch live annotated frames & collision alerts, and download the annotated output video and safety reports.
+- **Road-Scene Image Inspector**: Upload any traffic photo for single-frame YOLO11 + MiDaS depth + metric distance + risk HUD inspection.
+
+### Deploy on Render
+This repository includes `Dockerfile`, `render.yaml`, and `.streamlit/config.toml` configured for Render:
+1. Connect `mian-hussnain/project-hackathon-2026` in the Render Dashboard (**New + → Blueprint** or **Web Service**).
+2. Render automatically detects `render.yaml` / `Dockerfile` and exposes Streamlit on `$PORT`.

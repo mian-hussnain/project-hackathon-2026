@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: adas-perception-copilot
+    env: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
