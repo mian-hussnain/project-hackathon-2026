@@ -10,8 +10,11 @@ judge-ready web MVP with:
 """
 
 import glob
+import hashlib
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -70,6 +73,41 @@ def create_video_writer(output_path: str, fps: float, width: int, height: int):
         if writer.isOpened():
             return writer
     raise RuntimeError("Could not initialize OpenCV VideoWriter for output video.")
+
+
+@st.cache_data(show_spinner="Preparing browser-playable video...")
+def ensure_browser_playable_mp4(video_path: str, mtime: float = 0.0) -> str:
+    """Transcode OpenCV mp4v/AVI videos to H.264 (yuv420p) via ffmpeg for HTML5 playback."""
+    if not video_path or not os.path.exists(video_path):
+        return video_path
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return video_path
+
+    key = hashlib.md5(f"{video_path}:{mtime}".encode("utf-8")).hexdigest()[:12]
+    out_path = os.path.join(tempfile.gettempdir(), f"adas_h264_{key}.mp4")
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
+        return out_path
+
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-i", video_path,
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        "-preset", "veryfast",
+        "-movflags", "+faststart",
+        "-an",
+        out_path,
+    ]
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+        if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 0:
+            return out_path
+    except Exception:
+        pass
+    return video_path
 
 
 def read_json_safe(path: str) -> dict:
@@ -279,11 +317,16 @@ def run_video_analysis(
     incident_df = read_csv_safe(inc_path)
 
     st.success(f"Run complete: {frame_idx} frames processed at {avg_fps:.2f} FPS.")
+
+    playable_video_path = ensure_browser_playable_mp4(output_video_path, os.path.getmtime(output_video_path))
+    st.subheader("Annotated HUD Output Video")
+    st.video(playable_video_path)
+
     render_analytics_dashboard(summary_data, frame_df, incident_df)
 
     st.subheader("Downloads & Annotated Output")
     d1, d2, d3 = st.columns(3)
-    with open(output_video_path, "rb") as vf:
+    with open(playable_video_path, "rb") as vf:
         d1.download_button("Download Annotated Video (.mp4)", vf.read(), file_name="adas_annotated.mp4", mime="video/mp4")
     with open(report_files["markdown"], "rb") as mf:
         d2.download_button("Download Safety Report (.md)", mf.read(), file_name="perception_summary.md", mime="text/markdown")
@@ -304,25 +347,67 @@ def main():
             "Performance Preset",
             ["Fast Demo (CPU-friendly)", "Balanced Quality", "Custom"],
             index=0,
+            help="Switch presets to automatically tune speed vs. accuracy, or pick Custom to adjust every parameter.",
         )
-        if preset == "Fast Demo (CPU-friendly)":
-            model_choice = "yolo11n.pt"
-            imgsz = 640
-            detect_interval = 4
-            depth_interval = 3
-            max_frames = 60
-        elif preset == "Balanced Quality":
-            model_choice = "yolo11s.pt"
-            imgsz = 960
-            detect_interval = 4
-            depth_interval = 3
-            max_frames = 120
-        else:
-            model_choice = st.selectbox("YOLO Model", ["yolo11n.pt", "yolo11s.pt"], index=0)
-            imgsz = st.select_slider("YOLO Input Size", options=[480, 640, 960], value=640)
-            detect_interval = st.slider("Detect Every N Frames", 1, 8, 4)
-            depth_interval = st.slider("Depth Every N Frames", 1, 8, 3)
-            max_frames = st.slider("Max Frames to Process", 15, 300, 60, step=15)
+
+        preset_defaults = {
+            "Fast Demo (CPU-friendly)": {
+                "model": "yolo11n.pt",
+                "imgsz": 640,
+                "detect_interval": 4,
+                "depth_interval": 3,
+                "max_frames": 60,
+            },
+            "Balanced Quality": {
+                "model": "yolo11s.pt",
+                "imgsz": 960,
+                "detect_interval": 4,
+                "depth_interval": 3,
+                "max_frames": 120,
+            },
+            "Custom": {
+                "model": "yolo11n.pt",
+                "imgsz": 640,
+                "detect_interval": 4,
+                "depth_interval": 3,
+                "max_frames": 60,
+            },
+        }[preset]
+
+        is_custom = preset == "Custom"
+        model_options = ["yolo11n.pt", "yolo11s.pt"]
+        model_choice = st.selectbox(
+            "YOLO Model",
+            model_options,
+            index=model_options.index(preset_defaults["model"]),
+            disabled=not is_custom,
+            key=f"model_{preset}",
+        )
+        imgsz = st.select_slider(
+            "YOLO Input Size",
+            options=[480, 640, 960],
+            value=preset_defaults["imgsz"],
+            disabled=not is_custom,
+            key=f"imgsz_{preset}",
+        )
+        detect_interval = st.slider(
+            "Detect Every N Frames",
+            1, 8, preset_defaults["detect_interval"],
+            disabled=not is_custom,
+            key=f"detect_{preset}",
+        )
+        depth_interval = st.slider(
+            "Depth Every N Frames",
+            1, 8, preset_defaults["depth_interval"],
+            disabled=not is_custom,
+            key=f"depth_{preset}",
+        )
+        max_frames = st.slider(
+            "Max Frames to Process",
+            15, 300, preset_defaults["max_frames"], step=15,
+            disabled=not is_custom,
+            key=f"frames_{preset}",
+        )
 
         conf_threshold = st.slider("Confidence Threshold", 0.25, 0.85, 0.50, 0.05)
         fov_deg = st.slider("Camera Horizontal FOV (deg)", 50.0, 110.0, 70.0, 5.0)
@@ -364,7 +449,10 @@ def main():
 
                 if artifacts.get("video") and os.path.exists(artifacts["video"]):
                     st.subheader("Annotated HUD Preview Video")
-                    st.video(artifacts["video"])
+                    playable_demo = ensure_browser_playable_mp4(
+                        artifacts["video"], os.path.getmtime(artifacts["video"])
+                    )
+                    st.video(playable_demo)
             except Exception as exc:
                 st.warning(f"Could not load pre-computed demo artifacts: {exc}")
         else:
@@ -373,26 +461,34 @@ def main():
     with tab_video:
         st.subheader("Analyze a Dashcam Video")
         local_samples = find_local_sample_videos()
+        source_options = (["Default Demo Video"] if local_samples else []) + ["Upload Video File"]
         source_mode = st.radio(
             "Video Source",
-            ["Upload Video File"] + (["Use Local Sample Video"] if local_samples else []),
+            source_options,
             horizontal=True,
         )
 
         selected_video_path = None
-        if source_mode == "Upload Video File":
+        if source_mode == "Default Demo Video" and local_samples:
+            sample_names = [os.path.basename(p) for p in local_samples]
+            default_idx = sample_names.index("driving.mp4") if "driving.mp4" in sample_names else 0
+            chosen = st.selectbox("Select Demo Video", sample_names, index=default_idx)
+            selected_video_path = os.path.join(BASE_DIR, chosen)
+        else:
             uploaded_vid = st.file_uploader("Upload dashcam video (.mp4, .avi, .mov)", type=["mp4", "avi", "mov"])
             if uploaded_vid is not None:
                 tmp_vid = tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(uploaded_vid.name)[1])
                 tmp_vid.write(uploaded_vid.read())
                 tmp_vid.close()
                 selected_video_path = tmp_vid.name
-        elif local_samples:
-            sample_names = [os.path.basename(p) for p in local_samples]
-            chosen = st.selectbox("Select sample video", sample_names)
-            selected_video_path = os.path.join(BASE_DIR, chosen)
 
-        if selected_video_path:
+        if selected_video_path and os.path.exists(selected_video_path):
+            with st.expander("Input Video Preview", expanded=True):
+                playable_input = ensure_browser_playable_mp4(
+                    selected_video_path, os.path.getmtime(selected_video_path)
+                )
+                st.video(playable_input)
+
             if st.button("Run ADAS Perception Pipeline", type="primary"):
                 run_video_analysis(
                     video_path=selected_video_path,
