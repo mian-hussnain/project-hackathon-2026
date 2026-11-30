@@ -258,16 +258,8 @@ streamlit run app.py
 - **Instant Demo & Analytics**: Explore pre-computed drive telemetry, traffic composition, risk distribution, minimum distance trends, critical near-miss incidents (`TTC < 3s`), and downloadable Markdown/JSON/CSV reports.
 - **Live Dashcam Video Analyzer**: Upload a dashcam video (`.mp4`, `.avi`, `.mov`) or test with the built-in `twst vid01.mp4` demo clip, tune presets (`Fast Demo` / `Balanced Quality` / `Custom`), watch live annotated frames & collision alerts, and play/download the annotated output video and safety reports. *(Note: live video processing takes a bit more time on shared cloud compute compared to a local CPU/GPU.)*
 
-### Deploy Live on Render (Recommended)
-This repository includes `Dockerfile`, `render.yaml`, and `.streamlit/config.toml` configured for Render:
-1. Open the [Render Dashboard](https://dashboard.render.com/), click **New + → Blueprint** (or **Web Service**), and connect `mian-hussnain/project-hackathon-2026`.
-2. Render automatically detects `render.yaml` and `Dockerfile` and exposes Streamlit on `$PORT`.
-
-### Free Alternatives (Hugging Face Spaces / Streamlit Community Cloud)
-1. Go to [huggingface.co/new-space](https://huggingface.co/new-space), choose **Docker** (Blank) and **Free CPU basic (16 GB RAM)**.
-2. Connect/mirror `mian-hussnain/project-hackathon-2026` (or push this repo to the Space's git remote).
-3. Hugging Face Spaces builds `Dockerfile` and serves `app.py` on port `7860` automatically.
-
-### Alternative: Deploy Free on Streamlit Community Cloud
+### Live Deployment (Streamlit Community Cloud)
+This repository is configured for **Streamlit Community Cloud** using `app.py`, `requirements.txt`, `packages.txt`, and `.streamlit/config.toml`:
 1. Go to [share.streamlit.io](https://share.streamlit.io/), click **New app**, and select `mian-hussnain/project-hackathon-2026` (`main` branch, `app.py`).
-2. `packages.txt` and `requirements.txt` are pre-configured (note: Streamlit Cloud free tier has ~1 GB RAM, so use `Fast Demo` / `yolo11n.pt` if memory is tight).
+2. `packages.txt` (`libgl1`, `libglib2.0-0`, `libsm6`, `libxext6`, `ffmpeg`) and `requirements.txt` are pre-configured automatically.
+3. Keep the default **`Fast Demo (CPU-friendly)`** preset (`yolo11n.pt`) when running live video inference on Streamlit Cloud's shared compute.
