@@ -430,6 +430,13 @@ def main():
         artifacts = find_demo_artifacts()
         if artifacts.get("json"):
             try:
+                if artifacts.get("video") and os.path.exists(artifacts["video"]):
+                    st.markdown("#### Annotated HUD Preview Video")
+                    playable_demo = ensure_browser_playable_mp4(
+                        artifacts["video"], os.path.getmtime(artifacts["video"])
+                    )
+                    st.video(playable_demo)
+
                 summary_data = read_json_safe(artifacts["json"])
                 frame_df = read_csv_safe(artifacts.get("frame_csv"))
                 incident_df = read_csv_safe(artifacts.get("incident_csv"))
@@ -446,13 +453,6 @@ def main():
                 if artifacts.get("incident_csv"):
                     with open(artifacts["incident_csv"], "rb") as icf:
                         dl3.download_button("Download Incidents CSV", icf.read(), file_name=os.path.basename(artifacts["incident_csv"]), mime="text/csv")
-
-                if artifacts.get("video") and os.path.exists(artifacts["video"]):
-                    st.subheader("Annotated HUD Preview Video")
-                    playable_demo = ensure_browser_playable_mp4(
-                        artifacts["video"], os.path.getmtime(artifacts["video"])
-                    )
-                    st.video(playable_demo)
             except Exception as exc:
                 st.warning(f"Could not load pre-computed demo artifacts: {exc}")
         else:
@@ -471,7 +471,7 @@ def main():
         selected_video_path = None
         if source_mode == "Default Demo Video" and local_samples:
             sample_names = [os.path.basename(p) for p in local_samples]
-            default_idx = sample_names.index("driving.mp4") if "driving.mp4" in sample_names else 0
+            default_idx = sample_names.index("twst vid01.mp4") if "twst vid01.mp4" in sample_names else 0
             chosen = st.selectbox("Select Demo Video", sample_names, index=default_idx)
             selected_video_path = os.path.join(BASE_DIR, chosen)
         else:

@@ -8,5 +8,5 @@ __pycache__/
 
 # Heavy raw test videos
 *.mp4
-!driving.mp4
+!twst vid01.mp4
 !outputs/presentation_result.mp4
