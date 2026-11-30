@@ -246,7 +246,12 @@ streamlit run app.py
 - **Live Dashcam Video Analyzer**: Upload a dashcam video (`.mp4`, `.avi`, `.mov`) or pick a local sample clip, tune presets (`Fast Demo` / `Balanced Quality` / `Custom`), watch live annotated frames & collision alerts, and download the annotated output video and safety reports.
 - **Road-Scene Image Inspector**: Upload any traffic photo for single-frame YOLO11 + MiDaS depth + metric distance + risk HUD inspection.
 
-### Deploy Free on Hugging Face Spaces (Recommended — 16 GB RAM, No Card Required)
+### Deploy Live on Render (Recommended)
+This repository includes `Dockerfile`, `render.yaml`, and `.streamlit/config.toml` configured for Render:
+1. Open the [Render Dashboard](https://dashboard.render.com/), click **New + → Blueprint** (or **Web Service**), and connect `mian-hussnain/project-hackathon-2026`.
+2. Render automatically detects `render.yaml` and `Dockerfile` and exposes Streamlit on `$PORT`.
+
+### Free Alternatives (Hugging Face Spaces / Streamlit Community Cloud)
 1. Go to [huggingface.co/new-space](https://huggingface.co/new-space), choose **Docker** (Blank) and **Free CPU basic (16 GB RAM)**.
 2. Connect/mirror `mian-hussnain/project-hackathon-2026` (or push this repo to the Space's git remote).
 3. Hugging Face Spaces builds `Dockerfile` and serves `app.py` on port `7860` automatically.
