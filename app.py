@@ -72,6 +72,30 @@ def create_video_writer(output_path: str, fps: float, width: int, height: int):
     raise RuntimeError("Could not initialize OpenCV VideoWriter for output video.")
 
 
+def read_json_safe(path: str) -> dict:
+    """Read JSON with UTF-8 first, falling back to cp1252 for Windows-generated reports."""
+    for enc in ("utf-8", "cp1252", "latin-1"):
+        try:
+            with open(path, "r", encoding=enc) as f:
+                return json.load(f)
+        except UnicodeDecodeError:
+            continue
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return json.load(f)
+
+
+def read_csv_safe(path: str | None) -> pd.DataFrame | None:
+    """Read CSV safely across UTF-8 and Windows cp1252 encodings."""
+    if not path or not os.path.exists(path):
+        return None
+    for enc in ("utf-8", "cp1252", "latin-1"):
+        try:
+            return pd.read_csv(path, encoding=enc)
+        except UnicodeDecodeError:
+            continue
+    return pd.read_csv(path, encoding="utf-8", encoding_errors="replace")
+
+
 def find_demo_artifacts():
     """Locate pre-computed demo outputs in outputs/ for instant exploration."""
     outputs_dir = os.path.join(BASE_DIR, "outputs")
@@ -248,11 +272,11 @@ def run_video_analysis(
 
     progress_bar.progress(1.0, text=f"Complete! Processed {frame_idx} frames in {t_elapsed:.1f}s ({avg_fps:.1f} FPS).")
 
-    with open(report_files["json"], "r", encoding="utf-8") as f:
-        summary_data = json.load(f)
+    summary_data = read_json_safe(report_files["json"])
 
-    frame_df = pd.read_csv(report_files["frame_csv"]) if report_files.get("frame_csv") and os.path.exists(report_files["frame_csv"]) else None
-    incident_df = pd.read_csv(report_files["incident_csv"]) if report_files.get("incident_csv") and os.path.exists(report_files["incident_csv"]) else None
+    frame_df = read_csv_safe(report_files.get("frame_csv"))
+    inc_path = report_files.get("incidents_csv") or report_files.get("incident_csv")
+    incident_df = read_csv_safe(inc_path)
 
     st.success(f"Run complete: {frame_idx} frames processed at {avg_fps:.2f} FPS.")
     render_analytics_dashboard(summary_data, frame_df, incident_df)
@@ -261,9 +285,9 @@ def run_video_analysis(
     d1, d2, d3 = st.columns(3)
     with open(output_video_path, "rb") as vf:
         d1.download_button("Download Annotated Video (.mp4)", vf.read(), file_name="adas_annotated.mp4", mime="video/mp4")
-    with open(report_files["markdown"], "r", encoding="utf-8") as mf:
+    with open(report_files["markdown"], "rb") as mf:
         d2.download_button("Download Safety Report (.md)", mf.read(), file_name="perception_summary.md", mime="text/markdown")
-    with open(report_files["json"], "r", encoding="utf-8") as jf:
+    with open(report_files["json"], "rb") as jf:
         d3.download_button("Download Telemetry (.json)", jf.read(), file_name="perception_summary.json", mime="application/json")
 
 
@@ -320,27 +344,29 @@ def main():
         st.subheader("Pre-Computed Drive Telemetry & Safety Report")
         artifacts = find_demo_artifacts()
         if artifacts.get("json"):
-            with open(artifacts["json"], "r", encoding="utf-8") as f:
-                summary_data = json.load(f)
-            frame_df = pd.read_csv(artifacts["frame_csv"]) if artifacts.get("frame_csv") else None
-            incident_df = pd.read_csv(artifacts["incident_csv"]) if artifacts.get("incident_csv") else None
+            try:
+                summary_data = read_json_safe(artifacts["json"])
+                frame_df = read_csv_safe(artifacts.get("frame_csv"))
+                incident_df = read_csv_safe(artifacts.get("incident_csv"))
 
-            render_analytics_dashboard(summary_data, frame_df, incident_df)
+                render_analytics_dashboard(summary_data, frame_df, incident_df)
 
-            dl1, dl2, dl3 = st.columns(3)
-            if artifacts.get("md"):
-                with open(artifacts["md"], "r", encoding="utf-8") as mf:
-                    dl1.download_button("Download Markdown Report", mf.read(), file_name=os.path.basename(artifacts["md"]))
-            if artifacts.get("json"):
-                with open(artifacts["json"], "r", encoding="utf-8") as jf:
-                    dl2.download_button("Download JSON Telemetry", jf.read(), file_name=os.path.basename(artifacts["json"]))
-            if artifacts.get("incident_csv"):
-                with open(artifacts["incident_csv"], "rb") as icf:
-                    dl3.download_button("Download Incidents CSV", icf.read(), file_name=os.path.basename(artifacts["incident_csv"]))
+                dl1, dl2, dl3 = st.columns(3)
+                if artifacts.get("md"):
+                    with open(artifacts["md"], "rb") as mf:
+                        dl1.download_button("Download Markdown Report", mf.read(), file_name=os.path.basename(artifacts["md"]), mime="text/markdown")
+                if artifacts.get("json"):
+                    with open(artifacts["json"], "rb") as jf:
+                        dl2.download_button("Download JSON Telemetry", jf.read(), file_name=os.path.basename(artifacts["json"]), mime="application/json")
+                if artifacts.get("incident_csv"):
+                    with open(artifacts["incident_csv"], "rb") as icf:
+                        dl3.download_button("Download Incidents CSV", icf.read(), file_name=os.path.basename(artifacts["incident_csv"]), mime="text/csv")
 
-            if artifacts.get("video") and os.path.exists(artifacts["video"]):
-                st.subheader("Annotated HUD Preview Video")
-                st.video(artifacts["video"])
+                if artifacts.get("video") and os.path.exists(artifacts["video"]):
+                    st.subheader("Annotated HUD Preview Video")
+                    st.video(artifacts["video"])
+            except Exception as exc:
+                st.warning(f"Could not load pre-computed demo artifacts: {exc}")
         else:
             st.info("No pre-computed reports found in `outputs/`. Upload a video or image in the other tabs to run live perception!")
 
