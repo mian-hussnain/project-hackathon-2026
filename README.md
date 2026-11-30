@@ -8,6 +8,8 @@ estimates their real-world distance, tracks them across frames, and raises colli
 
 ## Hackathon 2026: Problem & Solution Summary
 
+- **Live Deployed App**: [ADAS Perception Copilot — Hackathon 2026 (Streamlit)](https://project-hackathon-2026-fqujpduobhxzgwo87r8aje.streamlit.app/)
+- **Public GitHub Repo**: [mian-hussnain/project-hackathon-2026](https://github.com/mian-hussnain/project-hackathon-2026)
 - **Theme**: AI / Computer Vision / Road Safety
 - **The Problem**: Commercial ADAS and collision-avoidance systems rely on expensive LiDAR, radar, and proprietary hardware, leaving everyday vehicles and mixed-traffic roads (cars, pedestrians, motorcycles, and auto-rickshaws) without affordable real-time hazard alerts or post-drive safety analytics. Furthermore, local CLI prototypes are hard for non-technical judges or fleet reviewers to test without setting up Python environments and GPU/model weights.
 - **What We Built to Resolve It (Our Solution)**:
@@ -259,6 +261,8 @@ streamlit run app.py
 - **Live Dashcam Video Analyzer**: Upload a dashcam video (`.mp4`, `.avi`, `.mov`) or test with the built-in `twst vid01.mp4` demo clip, tune presets (`Fast Demo` / `Balanced Quality` / `Custom`), watch live annotated frames & collision alerts, and play/download the annotated output video and safety reports. *(Note: live video processing takes a bit more time on shared cloud compute compared to a local CPU/GPU.)*
 
 ### Live Deployment (Streamlit Community Cloud)
+**Live App URL**: https://project-hackathon-2026-fqujpduobhxzgwo87r8aje.streamlit.app/
+
 This repository is configured for **Streamlit Community Cloud** using `app.py`, `requirements.txt`, `packages.txt`, and `.streamlit/config.toml`:
 1. Go to [share.streamlit.io](https://share.streamlit.io/), click **New app**, and select `mian-hussnain/project-hackathon-2026` (`main` branch, `app.py`).
 2. `packages.txt` (`libgl1`, `libglib2.0-0`, `libsm6`, `libxext6`, `ffmpeg`) and `requirements.txt` are pre-configured automatically.
